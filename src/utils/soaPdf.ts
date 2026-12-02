@@ -11,9 +11,11 @@ export interface SoaDocumentData {
   customerRemarks?: string
 }
 
-function php(val: number | string | null | undefined): string {
-  const num = Number(val ?? 0)
-  return `PHP ${num.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+function numFmt(val: number | string | null | undefined): string {
+  return Number(val ?? 0).toLocaleString('en-PH', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })
 }
 
 export function buildStatementOfAccountPdf(data: SoaDocumentData): jsPDF {
@@ -25,86 +27,93 @@ export function buildStatementOfAccountPdf(data: SoaDocumentData): jsPDF {
   doc.setTextColor(0, 0, 0)
   doc.setDrawColor(0, 0, 0)
 
-  // Plain Black-Text Header
+  // Header (3-part: Left company, Center title, Right No.)
   doc.setFont('helvetica', 'bold')
-  doc.setFontSize(13)
-  doc.text((company.company_name || 'ABEJO WATER CORP.').toUpperCase(), pageWidth / 2, 13, {
-    align: 'center',
-  })
+  doc.setFontSize(12)
+  doc.text((company.company_name || 'ABEJO WATER CORP.').toUpperCase(), margin, 14)
+
+  doc.setFont('helvetica', 'normal')
+  doc.setFontSize(8.5)
+  doc.text((company.company_address || '').toUpperCase(), margin, 18.5)
+  doc.text((company.company_phone || '').toUpperCase(), margin, 22.5)
+
+  doc.setFont('helvetica', 'bold')
+  doc.setFontSize(12)
+  doc.text('STATEMENT OF ACCOUNT', pageWidth / 2, 18, { align: 'center' })
 
   doc.setFont('helvetica', 'normal')
   doc.setFontSize(9)
+  doc.text(`No. ${invoice.invoice_number}`, pageWidth - margin, 14, { align: 'right' })
+
+  // Customer & Payment Metadata (plain text)
+  doc.setFontSize(8.5)
+  doc.text(`CUSTOMER CODE: ${invoice.account_number_snapshot}`, margin, 30)
   doc.text(
-    (company.company_address || 'GOV. CUENCO AVE., BANILAD (BESIDE WOODRIDGE SCHOOL)').toUpperCase(),
-    pageWidth / 2,
-    18,
-    { align: 'center' },
-  )
-  doc.text(
-    `${(company.company_phone || 'TELE NO. 412-2994').toUpperCase()}${company.company_email ? ' | ' + company.company_email : ''}`,
-    pageWidth / 2,
-    22.5,
-    { align: 'center' },
+    `LAST PAYMENT DATE: ${lastPayment ? formatShortDate(lastPayment.date_paid) : '—'}`,
+    pageWidth - 85,
+    30,
   )
 
+  doc.text(`METER NUMBER: ${invoice.meter_number_snapshot || '—'}`, margin, 34.5)
+  doc.text(
+    `AMOUNT PAID: ${lastPayment ? numFmt(lastPayment.amount_paid) : '0.00'}`,
+    pageWidth - 85,
+    34.5,
+  )
+
+  doc.text('CUSTOMER NAME:', margin, 39)
   doc.setFont('helvetica', 'bold')
-  doc.setFontSize(11)
-  doc.text('STATEMENT OF ACCOUNT', pageWidth / 2, 29, { align: 'center' })
+  doc.text(invoice.customer_name_snapshot.toUpperCase(), margin + 28, 39)
+  doc.setFont('helvetica', 'normal')
+
+  doc.text(`AREA: ${invoice.zone_name_snapshot.toUpperCase()}`, margin, 43.5)
+  doc.text(`ADDRESS: ${invoice.address_snapshot.toUpperCase()}`, margin + 75, 43.5)
 
   const tableBase = {
     theme: 'grid' as const,
     margin: { left: margin, right: margin },
     styles: {
-      fontSize: 8.5,
-      cellPadding: 1.8,
+      fontSize: 8,
+      cellPadding: 1.6,
+      halign: 'center' as const,
       textColor: [0, 0, 0] as [number, number, number],
       fillColor: [255, 255, 255] as [number, number, number],
       lineColor: [0, 0, 0] as [number, number, number],
       lineWidth: 0.2,
     },
     headStyles: {
-      fontStyle: 'bold' as const,
+      fontStyle: 'normal' as const,
+      halign: 'center' as const,
       textColor: [0, 0, 0] as [number, number, number],
       fillColor: [255, 255, 255] as [number, number, number],
       lineColor: [0, 0, 0] as [number, number, number],
-      lineWidth: 0.25,
+      lineWidth: 0.2,
     },
   }
 
-  // Metadata Table
-  autoTable(doc, {
-    ...tableBase,
-    startY: 32,
-    columnStyles: {
-      0: { fontStyle: 'bold', cellWidth: 38 },
-      1: { cellWidth: 98.5 },
-      2: { fontStyle: 'bold', cellWidth: 38 },
-      3: { cellWidth: 98.5 },
-    },
-    body: [
-      ['Invoice Number', invoice.invoice_number, 'Customer Code', invoice.account_number_snapshot],
-      ['Customer Name', invoice.customer_name_snapshot, 'Meter Number', invoice.meter_number_snapshot || '—'],
-      ['Area / Zone', invoice.zone_name_snapshot, 'Last Payment Date', lastPayment ? formatShortDate(lastPayment.date_paid) : '—'],
-      ['Address', invoice.address_snapshot, 'Amount Paid', lastPayment ? php(lastPayment.amount_paid) : '—'],
-    ],
-  })
+  const totalAdd =
+    Number(invoice.vat_amount) +
+    Number(invoice.additional_fees_total) +
+    Number(invoice.penalty_amount)
+  const totalLess =
+    Number(invoice.early_payment_discount_amount) +
+    Number(invoice.senior_discount_amount) +
+    Number(invoice.amount_paid)
 
-  // Current Billing Table
-  const afterMetaY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 4
+  // Table 1: Current Bill
   autoTable(doc, {
     ...tableBase,
-    startY: afterMetaY,
+    startY: 47,
     head: [
       [
-        'Date Printed',
-        'Date Due',
-        'Period From',
-        'Period To',
-        'Previous Reading',
-        'Present Reading',
-        'Consumption',
-        'Bill Amount',
+        { content: 'DATE PRINTED', rowSpan: 2, styles: { valign: 'middle' } },
+        { content: 'DATE DUE', rowSpan: 2, styles: { valign: 'middle' } },
+        { content: 'PERIOD COVERED', colSpan: 2 },
+        { content: 'READINGS', colSpan: 2 },
+        { content: 'CONSUMPTION', rowSpan: 2, styles: { valign: 'middle' } },
+        { content: 'BILL AMOUNT', rowSpan: 2, styles: { valign: 'middle' } },
       ],
+      ['FROM', 'TO', 'PREVIOUS', 'PRESENT'],
     ],
     body: [
       [
@@ -112,103 +121,119 @@ export function buildStatementOfAccountPdf(data: SoaDocumentData): jsPDF {
         formatShortDate(invoice.due_date),
         formatShortDate(invoice.billing_period?.period_start),
         formatShortDate(invoice.billing_period?.period_end),
-        `${Number(invoice.previous_reading)} m3`,
-        `${Number(invoice.present_reading)} m3`,
-        `${Number(invoice.consumption)} m3`,
-        php(invoice.water_charge),
+        String(invoice.previous_reading),
+        String(invoice.present_reading),
+        String(invoice.consumption),
+        numFmt(invoice.water_charge),
       ],
-    ],
-    columnStyles: {
-      4: { halign: 'right' },
-      5: { halign: 'right' },
-      6: { halign: 'right' },
-      7: { halign: 'right', fontStyle: 'bold' },
-    },
-  })
-
-  // Current Bill Summary Table
-  const afterBillY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 4
-  const currentUnpaidBalance = Number(invoice.balance_due)
-  autoTable(doc, {
-    ...tableBase,
-    startY: afterBillY,
-    head: [['CURRENT BILL SUMMARY', 'AMOUNT']],
-    columnStyles: {
-      0: { cellWidth: 213 },
-      1: { halign: 'right', cellWidth: 60 },
-    },
-    body: [
-      ['Current Bill (Water Charge)', php(invoice.water_charge)],
-      [`VAT (${Number(invoice.vat_rate_snapshot)}%)`, php(invoice.vat_amount)],
-      ['Additional Fees', php(invoice.additional_fees_total)],
-      ['Late Payment Charges', php(invoice.penalty_amount)],
-      ['Early Payment Discount', `- ${php(invoice.early_payment_discount_amount)}`],
-      ['Senior Citizen Discount', `- ${php(invoice.senior_discount_amount)}`],
-      ['Payments Applied', `- ${php(invoice.amount_paid)}`],
       [
-        { content: 'TOTAL CURRENT DUE', styles: { fontStyle: 'bold' } },
-        { content: php(currentUnpaidBalance), styles: { fontStyle: 'bold' } },
+        {
+          content: `CURRENT BILL PERIOD: ${(invoice.billing_period?.label || '—').toUpperCase()}`,
+          colSpan: 4,
+          rowSpan: 3,
+          styles: { halign: 'left', valign: 'middle', fontStyle: 'bold', lineWidth: 0 },
+        },
+        {
+          content: `ADD: E-VAT${Number(invoice.additional_fees_total) > 0 ? ' & FEES' : ''}`,
+          colSpan: 3,
+          styles: { halign: 'left' },
+        },
+        numFmt(totalAdd),
+      ],
+      [
+        {
+          content: `LESS:${Number(invoice.amount_paid) > 0 ? ' DISCOUNTS / PAID' : ''}`,
+          colSpan: 3,
+          styles: { halign: 'left' },
+        },
+        numFmt(totalLess),
+      ],
+      [
+        { content: 'TOTAL CURRENT DUE', colSpan: 3, styles: { halign: 'left', fontStyle: 'bold' } },
+        { content: numFmt(invoice.balance_due), styles: { fontStyle: 'bold' } },
       ],
     ],
   })
 
-  // Previous Unpaid Bills Table
-  let nextY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 4
-  const prevRows =
+  // Table 2: Previous Unpaid Bills
+  const afterFirstY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 4
+  const prevUnpaidTotal = previousUnpaidBills.reduce((s, b) => s + Number(b.balance_due), 0)
+  const grandTotalDue = Number(invoice.balance_due) + prevUnpaidTotal
+
+  const unpaidRows =
     previousUnpaidBills.length > 0
       ? previousUnpaidBills.map((b) => [
-          b.billing_period?.label || b.invoice_number,
-          php(b.total_amount_due),
-          php(b.penalty_amount),
-          php(b.adjustments_amount),
-          php(b.balance_due),
+          formatShortDate(b.date_printed),
+          formatShortDate(b.due_date),
+          formatShortDate(b.billing_period?.period_start),
+          formatShortDate(b.billing_period?.period_end),
+          String(b.previous_reading),
+          String(b.present_reading),
+          String(b.consumption),
+          numFmt(b.balance_due),
         ])
-      : [['No previous unpaid bills', '—', '—', '—', php(0)]]
+      : [[' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ']]
 
   autoTable(doc, {
     ...tableBase,
-    startY: nextY,
-    head: [['PREVIOUS UNPAID BILLS (Period)', 'Previous Amount Due', 'Applicable Penalties', 'Adjustments', 'Total Unpaid Amount']],
-    body: prevRows,
-    columnStyles: {
-      1: { halign: 'right' },
-      2: { halign: 'right' },
-      3: { halign: 'right' },
-      4: { halign: 'right', fontStyle: 'bold' },
-    },
+    startY: afterFirstY,
+    head: [
+      [
+        { content: 'DATE PRINTED', rowSpan: 2, styles: { valign: 'middle' } },
+        { content: 'DATE DUE', rowSpan: 2, styles: { valign: 'middle' } },
+        { content: 'PERIOD COVERED', colSpan: 2 },
+        { content: 'READINGS', colSpan: 2 },
+        { content: 'CONSUMPTION', rowSpan: 2, styles: { valign: 'middle' } },
+        { content: 'BILL AMOUNT', rowSpan: 2, styles: { valign: 'middle' } },
+      ],
+      ['FROM', 'TO', 'PREVIOUS', 'PRESENT'],
+    ],
+    body: [
+      ...unpaidRows,
+      [
+        {
+          content:
+            'NOTE: * To avoid inconvenience of water service disconnection, please settle your account on or before due date.\n          * If payment has been made on or before due date, please disregard the unpaid amount indicated.',
+          colSpan: 4,
+          rowSpan: 2,
+          styles: { halign: 'left', valign: 'top', fontSize: 7.5, lineWidth: 0 },
+        },
+        { content: 'TOTAL UNPAID AMOUNT', colSpan: 3, styles: { halign: 'left', fontStyle: 'bold' } },
+        { content: numFmt(prevUnpaidTotal), styles: { fontStyle: 'bold' } },
+      ],
+      [
+        {
+          content: 'TOTAL AMOUNT DUE',
+          colSpan: 3,
+          styles: { halign: 'right', fontStyle: 'bold', lineWidth: 0, cellPadding: { top: 4, right: 3, bottom: 1, left: 1 } },
+        },
+        {
+          content: numFmt(grandTotalDue),
+          styles: { fontStyle: 'bold', lineWidth: 0, cellPadding: { top: 4, right: 1, bottom: 1, left: 1 } },
+        },
+      ],
+    ],
   })
 
-  // Total Amount Due Table Row
-  nextY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 4
-  const prevUnpaidTotal = previousUnpaidBills.reduce((s, b) => s + Number(b.balance_due), 0)
-  const grandTotalDue = currentUnpaidBalance + prevUnpaidTotal
+  // Double underline under TOTAL AMOUNT DUE value
+  const endY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY
+  doc.setLineWidth(0.3)
+  doc.line(pageWidth - margin - 34, endY - 1.5, pageWidth - margin, endY - 1.5)
+  doc.line(pageWidth - margin - 34, endY - 0.6, pageWidth - margin, endY - 0.6)
 
-  autoTable(doc, {
-    ...tableBase,
-    startY: nextY,
-    columnStyles: {
-      0: { fontStyle: 'bold', fontSize: 10, cellWidth: 213 },
-      1: { halign: 'right', fontStyle: 'bold', fontSize: 10, cellWidth: 60 },
-    },
-    body: [['TOTAL AMOUNT DUE:', php(grandTotalDue)]],
-  })
-
-  // Plain Black-Text Footer
-  const footerY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 5
-  doc.setFont('helvetica', 'normal')
+  // Bottom Remarks & Payment Channels
+  const remY = endY + 10
   doc.setFontSize(8)
-  const footerText = [
-    `Payment Instructions: ${company.payment_instructions}`,
-    `Accepted Payment Channels: ${company.accepted_payment_channels}`,
-    `Reminders: ${company.billing_reminders}`,
-    invoice.remarks ? `Invoice Remarks: ${invoice.remarks}` : '',
-    data.customerRemarks ? `Customer Remarks: ${data.customerRemarks}` : '',
-  ]
-    .filter(Boolean)
-    .join('\n')
-
-  const lines = doc.splitTextToSize(footerText, pageWidth - margin * 2)
-  doc.text(lines, margin, footerY)
+  doc.setFont('helvetica', 'bold')
+  doc.text('REMARKS:', margin, remY)
+  doc.setFont('helvetica', 'normal')
+  const extraRemarks = [invoice.remarks, data.customerRemarks].filter(Boolean).join(' | ')
+  doc.text(
+    `Charge for Late Payment: ${numFmt(invoice.penalty_amount)}    Early Payment Discount: ${numFmt(invoice.early_payment_discount_amount)}    Senior Citizen Discount: ${numFmt(invoice.senior_discount_amount)}${extraRemarks ? '    ' + extraRemarks : ''}`,
+    margin + 17,
+    remY,
+  )
+  doc.text(`Please pay your bill directly at ${company.accepted_payment_channels}`, margin, remY + 5)
 
   return doc
 }
@@ -240,7 +265,14 @@ export function buildPaymentReceiptPdf(
   autoTable(doc, {
     startY: 37,
     theme: 'grid',
-    styles: { fontSize: 8.5, cellPadding: 2.2, textColor: [0, 0, 0], fillColor: [255, 255, 255], lineColor: [0, 0, 0], lineWidth: 0.2 },
+    styles: {
+      fontSize: 8.5,
+      cellPadding: 2.2,
+      textColor: [0, 0, 0],
+      fillColor: [255, 255, 255],
+      lineColor: [0, 0, 0],
+      lineWidth: 0.2,
+    },
     columnStyles: { 0: { fontStyle: 'bold', cellWidth: 42 } },
     body: [
       ['Receipt Number', payment.receipt_number],
@@ -252,7 +284,7 @@ export function buildPaymentReceiptPdf(
       ['Billing Period', payment.invoice?.billing_period?.label || '—'],
       ['Payment Method', payment.payment_method],
       ['Payment Status', payment.payment_status.toUpperCase()],
-      ['Amount Paid', php(payment.amount_paid)],
+      ['Amount Paid', `PHP ${numFmt(payment.amount_paid)}`],
       ['Remarks', payment.remarks || '—'],
     ],
   })

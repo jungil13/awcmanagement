@@ -6,7 +6,7 @@ import { supabase } from '@/lib/supabase'
 import { useSettingsStore } from '@/stores/settings'
 import type { Invoice, Payment } from '@/types/database'
 import { buildStatementOfAccountPdf } from '@/utils/soaPdf'
-import { formatPeso, formatShortDate } from '@/utils/billing'
+import { formatShortDate } from '@/utils/billing'
 
 const route = useRoute()
 const settings = useSettingsStore()
@@ -24,6 +24,29 @@ const prevUnpaidTotal = computed(() =>
 const grandTotalDue = computed(
   () => Number(invoice.value?.balance_due ?? 0) + prevUnpaidTotal.value,
 )
+const totalAddCharges = computed(() => {
+  if (!invoice.value) return 0
+  return (
+    Number(invoice.value.vat_amount) +
+    Number(invoice.value.additional_fees_total) +
+    Number(invoice.value.penalty_amount)
+  )
+})
+const totalLessAmount = computed(() => {
+  if (!invoice.value) return 0
+  return (
+    Number(invoice.value.early_payment_discount_amount) +
+    Number(invoice.value.senior_discount_amount) +
+    Number(invoice.value.amount_paid)
+  )
+})
+
+function numFmt(val: number | string | null | undefined): string {
+  return Number(val ?? 0).toLocaleString('en-PH', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })
+}
 
 async function loadSoa() {
   loading.value = true
@@ -104,10 +127,10 @@ onMounted(loadSoa)
 <template>
   <div class="min-h-screen bg-slate-200 py-6 px-4 print:bg-white print:p-0">
     <!-- Action Toolbar -->
-    <div class="no-print mx-auto mb-5 flex max-w-[297mm] flex-wrap items-center justify-between gap-3 rounded-xl bg-white p-4 shadow-sm">
+    <div class="no-print mx-auto mb-4 flex max-w-[297mm] flex-wrap items-center justify-between gap-3 rounded-xl bg-white p-3.5 shadow-sm">
       <div>
         <h1 class="text-sm font-bold text-slate-900">Statement of Account Preview</h1>
-        <p class="text-xs text-slate-500">Landscape A4 Bond Paper • Plain Black & White Tables</p>
+        <p class="text-xs text-slate-500">Landscape A4 Bond Paper • Classic AWC Format</p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <button
@@ -144,166 +167,181 @@ onMounted(loadSoa)
       {{ errorMsg }}
     </div>
 
-    <!-- Landscape A4 Plain Black-and-White Bond Paper Layout -->
+    <!-- Landscape A4 Compact Plain Black-and-White Statement of Account -->
     <div
       v-else-if="invoice"
-      class="soa-paper mx-auto max-w-[297mm] bg-white p-8 text-black shadow-md print:max-w-none print:p-0 print:shadow-none"
+      class="mx-auto max-w-[297mm] bg-white p-8 text-black shadow-md print:max-w-none print:p-0 print:shadow-none"
     >
-      <!-- Plain Text Header -->
-      <div class="pb-3 text-center text-black">
-        <h2 class="text-lg font-bold uppercase">{{ settings.company.company_name }}</h2>
-        <p class="text-xs uppercase">{{ settings.company.company_address }}</p>
-        <p class="text-xs">
-          {{ settings.company.company_phone }}
-          <span v-if="settings.company.company_email"> | {{ settings.company.company_email }}</span>
-        </p>
-        <h3 class="mt-2 text-sm font-bold uppercase tracking-wider">STATEMENT OF ACCOUNT</h3>
+      <!-- Top Header -->
+      <div class="grid grid-cols-3 items-start text-black">
+        <div class="text-left leading-snug">
+          <p class="text-base font-bold uppercase">{{ settings.company.company_name }}</p>
+          <p class="text-[11px] uppercase">{{ settings.company.company_address }}</p>
+          <p class="text-[11px] uppercase">{{ settings.company.company_phone }}</p>
+        </div>
+        <div class="pt-2 text-center">
+          <h2 class="text-base font-bold uppercase tracking-wide">STATEMENT OF ACCOUNT</h2>
+        </div>
+        <div class="text-right text-xs">
+          <span>No. {{ invoice.invoice_number }}</span>
+        </div>
       </div>
 
-      <!-- Account & Invoice Metadata Table -->
-      <table class="w-full border-collapse border border-black text-xs text-black">
-        <tbody>
-          <tr>
-            <td class="w-40 border border-black px-2.5 py-1 font-bold">Invoice Number</td>
-            <td class="border border-black px-2.5 py-1">{{ invoice.invoice_number }}</td>
-            <td class="w-40 border border-black px-2.5 py-1 font-bold">Customer Code</td>
-            <td class="border border-black px-2.5 py-1">{{ invoice.account_number_snapshot }}</td>
-          </tr>
-          <tr>
-            <td class="border border-black px-2.5 py-1 font-bold">Customer Name</td>
-            <td class="border border-black px-2.5 py-1">{{ invoice.customer_name_snapshot }}</td>
-            <td class="border border-black px-2.5 py-1 font-bold">Meter Number</td>
-            <td class="border border-black px-2.5 py-1">{{ invoice.meter_number_snapshot || '—' }}</td>
-          </tr>
-          <tr>
-            <td class="border border-black px-2.5 py-1 font-bold">Area / Zone</td>
-            <td class="border border-black px-2.5 py-1">{{ invoice.zone_name_snapshot }}</td>
-            <td class="border border-black px-2.5 py-1 font-bold">Last Payment Date</td>
-            <td class="border border-black px-2.5 py-1">{{ lastPayment ? formatShortDate(lastPayment.date_paid) : '—' }}</td>
-          </tr>
-          <tr>
-            <td class="border border-black px-2.5 py-1 font-bold">Address</td>
-            <td class="border border-black px-2.5 py-1">{{ invoice.address_snapshot }}</td>
-            <td class="border border-black px-2.5 py-1 font-bold">Amount Paid</td>
-            <td class="border border-black px-2.5 py-1">{{ lastPayment ? formatPeso(lastPayment.amount_paid) : '—' }}</td>
-          </tr>
-        </tbody>
-      </table>
+      <!-- Customer & Payment Metadata (plain text) -->
+      <div class="mt-4 grid grid-cols-12 gap-y-1 text-xs text-black">
+        <div class="col-span-8">
+          <span class="uppercase">CUSTOMER CODE:</span> {{ invoice.account_number_snapshot }}
+        </div>
+        <div class="col-span-4">
+          <span class="uppercase">LAST PAYMENT DATE:</span> {{ lastPayment ? formatShortDate(lastPayment.date_paid) : '—' }}
+        </div>
 
-      <!-- Billing Table -->
-      <table class="mt-3 w-full border-collapse border border-black text-xs text-black">
+        <div class="col-span-8">
+          <span class="uppercase">METER NUMBER:</span> {{ invoice.meter_number_snapshot || '—' }}
+        </div>
+        <div class="col-span-4">
+          <span class="uppercase">AMOUNT PAID:</span> {{ lastPayment ? numFmt(lastPayment.amount_paid) : '0.00' }}
+        </div>
+
+        <div class="col-span-12">
+          <span class="uppercase">CUSTOMER NAME:</span> <span class="font-bold uppercase">{{ invoice.customer_name_snapshot }}</span>
+        </div>
+
+        <div class="col-span-4">
+          <span class="uppercase">AREA:</span> <span class="uppercase">{{ invoice.zone_name_snapshot }}</span>
+        </div>
+        <div class="col-span-8">
+          <span class="uppercase">ADDRESS:</span> <span class="uppercase">{{ invoice.address_snapshot }}</span>
+        </div>
+      </div>
+
+      <!-- Current Billing Table -->
+      <table class="mt-3 w-full border-collapse text-xs text-black">
         <thead>
           <tr>
-            <th class="border border-black px-2 py-1 text-center font-bold">Date Printed</th>
-            <th class="border border-black px-2 py-1 text-center font-bold">Date Due</th>
-            <th class="border border-black px-2 py-1 text-center font-bold">Period From</th>
-            <th class="border border-black px-2 py-1 text-center font-bold">Period To</th>
-            <th class="border border-black px-2 py-1 text-right font-bold">Previous Reading</th>
-            <th class="border border-black px-2 py-1 text-right font-bold">Present Reading</th>
-            <th class="border border-black px-2 py-1 text-right font-bold">Consumption</th>
-            <th class="border border-black px-2 py-1 text-right font-bold">Bill Amount</th>
+            <th rowspan="2" class="border border-black px-2 py-1 text-center font-normal">DATE PRINTED</th>
+            <th rowspan="2" class="border border-black px-2 py-1 text-center font-normal">DATE DUE</th>
+            <th colspan="2" class="border border-black px-2 py-1 text-center font-normal">PERIOD COVERED</th>
+            <th colspan="2" class="border border-black px-2 py-1 text-center font-normal">READINGS</th>
+            <th rowspan="2" class="border border-black px-2 py-1 text-center font-normal">CONSUMPTION</th>
+            <th rowspan="2" class="border border-black px-2 py-1 text-center font-normal">BILL AMOUNT</th>
+          </tr>
+          <tr>
+            <th class="border border-black px-2 py-1 text-center font-normal">FROM</th>
+            <th class="border border-black px-2 py-1 text-center font-normal">TO</th>
+            <th class="border border-black px-2 py-1 text-center font-normal">PREVIOUS</th>
+            <th class="border border-black px-2 py-1 text-center font-normal">PRESENT</th>
           </tr>
         </thead>
         <tbody>
           <tr>
-            <td class="border border-black px-2 py-1 text-center">{{ formatShortDate(invoice.date_printed) }}</td>
-            <td class="border border-black px-2 py-1 text-center">{{ formatShortDate(invoice.due_date) }}</td>
-            <td class="border border-black px-2 py-1 text-center">{{ formatShortDate(invoice.billing_period?.period_start) }}</td>
-            <td class="border border-black px-2 py-1 text-center">{{ formatShortDate(invoice.billing_period?.period_end) }}</td>
-            <td class="border border-black px-2 py-1 text-right">{{ invoice.previous_reading }} m³</td>
-            <td class="border border-black px-2 py-1 text-right">{{ invoice.present_reading }} m³</td>
-            <td class="border border-black px-2 py-1 text-right">{{ invoice.consumption }} m³</td>
-            <td class="border border-black px-2 py-1 text-right font-bold">{{ formatPeso(invoice.water_charge) }}</td>
+            <td class="border border-black px-2 py-1.5 text-center">{{ formatShortDate(invoice.date_printed) }}</td>
+            <td class="border border-black px-2 py-1.5 text-center">{{ formatShortDate(invoice.due_date) }}</td>
+            <td class="border border-black px-2 py-1.5 text-center">{{ formatShortDate(invoice.billing_period?.period_start) }}</td>
+            <td class="border border-black px-2 py-1.5 text-center">{{ formatShortDate(invoice.billing_period?.period_end) }}</td>
+            <td class="border border-black px-2 py-1.5 text-center">{{ invoice.previous_reading }}</td>
+            <td class="border border-black px-2 py-1.5 text-center">{{ invoice.present_reading }}</td>
+            <td class="border border-black px-2 py-1.5 text-center">{{ invoice.consumption }}</td>
+            <td class="border border-black px-2 py-1.5 text-center">{{ numFmt(invoice.water_charge) }}</td>
+          </tr>
+
+          <!-- Summary rows aligned right -->
+          <tr>
+            <td colspan="4" rowspan="3" class="px-2 py-2 align-middle font-bold uppercase">
+              CURRENT BILL PERIOD: {{ invoice.billing_period?.label || '—' }}
+            </td>
+            <td colspan="3" class="border border-black px-2.5 py-1 text-left">
+              ADD: E-VAT{{ Number(invoice.additional_fees_total) > 0 ? ' & FEES' : '' }}
+            </td>
+            <td class="border border-black px-2.5 py-1 text-center">{{ numFmt(totalAddCharges) }}</td>
+          </tr>
+          <tr>
+            <td colspan="3" class="border border-black px-2.5 py-1 text-left">
+              LESS:{{ Number(invoice.amount_paid) > 0 ? ' DISCOUNTS / PAID' : '' }}
+            </td>
+            <td class="border border-black px-2.5 py-1 text-center">{{ numFmt(totalLessAmount) }}</td>
+          </tr>
+          <tr>
+            <td colspan="3" class="border border-black px-2.5 py-1 text-left font-bold">TOTAL CURRENT DUE</td>
+            <td class="border border-black px-2.5 py-1 text-center font-bold">{{ numFmt(invoice.balance_due) }}</td>
           </tr>
         </tbody>
       </table>
 
-      <!-- Current Bill Summary -->
-      <table class="mt-3 w-full border-collapse border border-black text-xs text-black">
+      <!-- Previous Unpaid Bills Table -->
+      <table class="mt-3 w-full border-collapse text-xs text-black">
         <thead>
           <tr>
-            <th class="border border-black px-2.5 py-1 text-left font-bold">CURRENT BILL SUMMARY</th>
-            <th class="w-48 border border-black px-2.5 py-1 text-right font-bold">AMOUNT</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td class="border border-black px-2.5 py-1">Current Bill (Water Charge)</td>
-            <td class="border border-black px-2.5 py-1 text-right">{{ formatPeso(invoice.water_charge) }}</td>
+            <th rowspan="2" class="border border-black px-2 py-1 text-center font-normal">DATE PRINTED</th>
+            <th rowspan="2" class="border border-black px-2 py-1 text-center font-normal">DATE DUE</th>
+            <th colspan="2" class="border border-black px-2 py-1 text-center font-normal">PERIOD COVERED</th>
+            <th colspan="2" class="border border-black px-2 py-1 text-center font-normal">READINGS</th>
+            <th rowspan="2" class="border border-black px-2 py-1 text-center font-normal">CONSUMPTION</th>
+            <th rowspan="2" class="border border-black px-2 py-1 text-center font-normal">BILL AMOUNT</th>
           </tr>
           <tr>
-            <td class="border border-black px-2.5 py-1">VAT ({{ invoice.vat_rate_snapshot }}%)</td>
-            <td class="border border-black px-2.5 py-1 text-right">{{ formatPeso(invoice.vat_amount) }}</td>
-          </tr>
-          <tr>
-            <td class="border border-black px-2.5 py-1">Additional Fees</td>
-            <td class="border border-black px-2.5 py-1 text-right">{{ formatPeso(invoice.additional_fees_total) }}</td>
-          </tr>
-          <tr>
-            <td class="border border-black px-2.5 py-1">Late Payment Charges</td>
-            <td class="border border-black px-2.5 py-1 text-right">{{ formatPeso(invoice.penalty_amount) }}</td>
-          </tr>
-          <tr>
-            <td class="border border-black px-2.5 py-1">Early Payment Discount</td>
-            <td class="border border-black px-2.5 py-1 text-right">- {{ formatPeso(invoice.early_payment_discount_amount) }}</td>
-          </tr>
-          <tr>
-            <td class="border border-black px-2.5 py-1">Senior Citizen Discount</td>
-            <td class="border border-black px-2.5 py-1 text-right">- {{ formatPeso(invoice.senior_discount_amount) }}</td>
-          </tr>
-          <tr v-if="invoice.amount_paid > 0">
-            <td class="border border-black px-2.5 py-1">Payments Applied to Current Bill</td>
-            <td class="border border-black px-2.5 py-1 text-right">- {{ formatPeso(invoice.amount_paid) }}</td>
-          </tr>
-          <tr>
-            <td class="border border-black px-2.5 py-1 font-bold">TOTAL CURRENT DUE</td>
-            <td class="border border-black px-2.5 py-1 text-right font-bold">{{ formatPeso(invoice.balance_due) }}</td>
-          </tr>
-        </tbody>
-      </table>
-
-      <!-- Previous Unpaid Bills -->
-      <table class="mt-3 w-full border-collapse border border-black text-xs text-black">
-        <thead>
-          <tr>
-            <th class="border border-black px-2.5 py-1 text-left font-bold">PREVIOUS UNPAID BILLS (Billing Period)</th>
-            <th class="border border-black px-2.5 py-1 text-right font-bold">Previous Amount Due</th>
-            <th class="border border-black px-2.5 py-1 text-right font-bold">Applicable Penalties</th>
-            <th class="border border-black px-2.5 py-1 text-right font-bold">Adjustments</th>
-            <th class="border border-black px-2.5 py-1 text-right font-bold">Total Unpaid Amount</th>
+            <th class="border border-black px-2 py-1 text-center font-normal">FROM</th>
+            <th class="border border-black px-2 py-1 text-center font-normal">TO</th>
+            <th class="border border-black px-2 py-1 text-center font-normal">PREVIOUS</th>
+            <th class="border border-black px-2 py-1 text-center font-normal">PRESENT</th>
           </tr>
         </thead>
         <tbody>
           <tr v-if="previousUnpaidBills.length === 0">
-            <td colspan="5" class="border border-black px-2.5 py-1 text-center">No previous unpaid bills</td>
+            <td class="border border-black px-2 py-2.5">&nbsp;</td>
+            <td class="border border-black px-2 py-2.5">&nbsp;</td>
+            <td class="border border-black px-2 py-2.5">&nbsp;</td>
+            <td class="border border-black px-2 py-2.5">&nbsp;</td>
+            <td class="border border-black px-2 py-2.5">&nbsp;</td>
+            <td class="border border-black px-2 py-2.5">&nbsp;</td>
+            <td class="border border-black px-2 py-2.5">&nbsp;</td>
+            <td class="border border-black px-2 py-2.5">&nbsp;</td>
           </tr>
           <tr v-for="b in previousUnpaidBills" :key="b.id">
-            <td class="border border-black px-2.5 py-1">{{ b.billing_period?.label || b.invoice_number }}</td>
-            <td class="border border-black px-2.5 py-1 text-right">{{ formatPeso(b.total_amount_due) }}</td>
-            <td class="border border-black px-2.5 py-1 text-right">{{ formatPeso(b.penalty_amount) }}</td>
-            <td class="border border-black px-2.5 py-1 text-right">{{ formatPeso(b.adjustments_amount) }}</td>
-            <td class="border border-black px-2.5 py-1 text-right font-bold">{{ formatPeso(b.balance_due) }}</td>
+            <td class="border border-black px-2 py-1 text-center">{{ formatShortDate(b.date_printed) }}</td>
+            <td class="border border-black px-2 py-1 text-center">{{ formatShortDate(b.due_date) }}</td>
+            <td class="border border-black px-2 py-1 text-center">{{ formatShortDate(b.billing_period?.period_start) }}</td>
+            <td class="border border-black px-2 py-1 text-center">{{ formatShortDate(b.billing_period?.period_end) }}</td>
+            <td class="border border-black px-2 py-1 text-center">{{ b.previous_reading }}</td>
+            <td class="border border-black px-2 py-1 text-center">{{ b.present_reading }}</td>
+            <td class="border border-black px-2 py-1 text-center">{{ b.consumption }}</td>
+            <td class="border border-black px-2 py-1 text-center">{{ numFmt(b.balance_due) }}</td>
           </tr>
-        </tbody>
-      </table>
 
-      <!-- Total Amount Due -->
-      <table class="mt-3 w-full border-collapse border border-black text-sm text-black">
-        <tbody>
+          <!-- Note + Total Unpaid Amount -->
           <tr>
-            <td class="border border-black px-3 py-1.5 font-bold">TOTAL AMOUNT DUE:</td>
-            <td class="w-48 border border-black px-3 py-1.5 text-right font-bold">{{ formatPeso(grandTotalDue) }}</td>
+            <td colspan="4" rowspan="2" class="px-1 py-2 align-top text-[11px] leading-snug">
+              <p><span class="font-bold">NOTE:</span> * To avoid inconvenience of water service disconnection, please settle your account on or before due date.</p>
+              <p class="pl-9">* If payment has been made on or before due date, please disregard the unpaid amount indicated.</p>
+            </td>
+            <td colspan="3" class="border border-black px-2.5 py-1 text-left font-bold">TOTAL UNPAID AMOUNT</td>
+            <td class="border border-black px-2.5 py-1 text-center font-bold">{{ numFmt(prevUnpaidTotal) }}</td>
+          </tr>
+          <tr>
+            <td colspan="3" class="px-2.5 pt-4 pb-1 text-right font-bold">TOTAL AMOUNT DUE</td>
+            <td class="px-2.5 pt-4 pb-1 text-center font-bold">
+              <div class="border-b-4 border-double border-black pb-0.5">{{ numFmt(grandTotalDue) }}</div>
+            </td>
           </tr>
         </tbody>
       </table>
 
-      <!-- Plain Text Footer -->
-      <div class="mt-3 space-y-1 text-[11px] text-black">
-        <p><span class="font-bold">Payment Instructions:</span> {{ settings.company.payment_instructions }}</p>
-        <p><span class="font-bold">Accepted Payment Channels:</span> {{ settings.company.accepted_payment_channels }}</p>
-        <p><span class="font-bold">Reminders:</span> {{ settings.company.billing_reminders }}</p>
-        <p v-if="invoice.remarks"><span class="font-bold">Invoice Remarks:</span> {{ invoice.remarks }}</p>
-        <p v-if="customerRemarks"><span class="font-bold">Customer Remarks:</span> {{ customerRemarks }}</p>
+      <!-- Bottom Remarks & Payment Channels -->
+      <div class="mt-6 space-y-1.5 text-[11px] text-black">
+        <p>
+          <span class="font-bold">REMARKS:</span>
+          Charge for Late Payment: {{ numFmt(invoice.penalty_amount) }}
+          &nbsp;&nbsp;&nbsp;&nbsp;
+          Early Payment Discount: {{ numFmt(invoice.early_payment_discount_amount) }}
+          &nbsp;&nbsp;&nbsp;&nbsp;
+          Senior Citizen Discount: {{ numFmt(invoice.senior_discount_amount) }}
+          <span v-if="invoice.remarks || customerRemarks">
+            &nbsp;&nbsp;&nbsp;&nbsp; {{ [invoice.remarks, customerRemarks].filter(Boolean).join(' • ') }}
+          </span>
+        </p>
+        <p>
+          Please pay your bill directly at {{ settings.company.accepted_payment_channels }}
+        </p>
       </div>
     </div>
   </div>
