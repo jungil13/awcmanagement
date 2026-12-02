@@ -1,6 +1,16 @@
 import dayjs from 'dayjs'
 import type { BillingSettings, Customer } from '@/types/database'
 
+export function getErrorMessage(err: unknown, fallback = 'An unexpected error occurred.'): string {
+  if (err instanceof Error) return err.message
+  if (err && typeof err === 'object' && 'message' in err) {
+    const msg = (err as { message?: unknown }).message
+    if (typeof msg === 'string' && msg.trim()) return msg
+  }
+  if (typeof err === 'string' && err.trim()) return err
+  return fallback
+}
+
 export function formatPeso(amount: number | string | null | undefined): string {
   const num = Number(amount ?? 0)
   return new Intl.NumberFormat('en-PH', {

@@ -315,7 +315,7 @@ BEGIN
   IF NOT v_flagged AND v_settings.id IS NOT NULL AND v_avg IS NOT NULL AND v_avg > 0 THEN
     IF v_consumption > (v_avg * v_settings.anomaly_high_multiplier) AND v_consumption > v_settings.anomaly_min_threshold THEN
       v_flagged := TRUE;
-      v_flag_reason := format('Unusual consumption spike (%.2f m³ vs avg %.2f m³).', v_consumption, v_avg);
+      v_flag_reason := format('Unusual consumption spike (%s m³ vs avg %s m³).', ROUND(v_consumption, 2), ROUND(v_avg, 2));
       v_status := 'flagged';
     END IF;
   END IF;

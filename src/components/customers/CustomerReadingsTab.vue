@@ -16,7 +16,7 @@ import {
 import { useAuthStore } from '@/stores/auth'
 import { useSettingsStore } from '@/stores/settings'
 import { useToastStore } from '@/stores/toast'
-import { evaluateReadingAnomaly, formatDate, formatNumber } from '@/utils/billing'
+import { evaluateReadingAnomaly, formatDate, formatNumber, getErrorMessage } from '@/utils/billing'
 import StatusBadge from '@/components/ui/StatusBadge.vue'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 
@@ -170,7 +170,7 @@ async function handleSubmit() {
     await loadData()
     emit('updated')
   } catch (err: unknown) {
-    toast.error('Unable to save reading', err instanceof Error ? err.message : undefined)
+    toast.error('Unable to save reading', getErrorMessage(err))
   } finally {
     saving.value = false
   }
