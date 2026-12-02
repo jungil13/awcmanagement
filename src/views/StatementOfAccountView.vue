@@ -24,21 +24,74 @@ const prevUnpaidTotal = computed(() =>
 const grandTotalDue = computed(
   () => Number(invoice.value?.balance_due ?? 0) + prevUnpaidTotal.value,
 )
-const totalAddCharges = computed(() => {
-  if (!invoice.value) return 0
-  return (
-    Number(invoice.value.vat_amount) +
-    Number(invoice.value.additional_fees_total) +
-    Number(invoice.value.penalty_amount)
-  )
-})
-const totalLessAmount = computed(() => {
-  if (!invoice.value) return 0
-  return (
-    Number(invoice.value.early_payment_discount_amount) +
-    Number(invoice.value.senior_discount_amount) +
-    Number(invoice.value.amount_paid)
-  )
+
+interface SummaryLine {
+  label: string
+  amount: string
+  bold?: boolean
+}
+
+const currentSummaryLines = computed<SummaryLine[]>(() => {
+  const inv = invoice.value
+  if (!inv) return []
+  const lines: SummaryLine[] = [
+    {
+      label: `ADD: E-VAT (${Number(inv.vat_rate_snapshot)}%)`,
+      amount: numFmt(inv.vat_amount),
+    },
+  ]
+  if (Number(inv.additional_fees_total) > 0) {
+    lines.push({
+      label: 'ADD: ADDITIONAL FEES',
+      amount: numFmt(inv.additional_fees_total),
+    })
+  }
+  if (Number(inv.penalty_amount) > 0) {
+    lines.push({
+      label: 'ADD: LATE PAYMENT PENALTY',
+      amount: numFmt(inv.penalty_amount),
+    })
+  }
+  if (Number(inv.senior_discount_amount) > 0) {
+    lines.push({
+      label: 'LESS: SENIOR CITIZEN DISCOUNT',
+      amount: `- ${numFmt(inv.senior_discount_amount)}`,
+    })
+  }
+  if (Number(inv.early_payment_discount_amount) > 0) {
+    lines.push({
+      label: 'LESS: EARLY PAYMENT DISCOUNT',
+      amount: `- ${numFmt(inv.early_payment_discount_amount)}`,
+    })
+  }
+  if (
+    Number(inv.senior_discount_amount) === 0 &&
+    Number(inv.early_payment_discount_amount) === 0
+  ) {
+    lines.push({
+      label: 'LESS: DISCOUNTS',
+      amount: '0.00',
+    })
+  }
+  if (Number(inv.adjustments_amount) !== 0) {
+    const adj = Number(inv.adjustments_amount)
+    lines.push({
+      label: adj > 0 ? 'ADD: ADJUSTMENTS' : 'LESS: ADJUSTMENTS',
+      amount: adj > 0 ? numFmt(adj) : `- ${numFmt(Math.abs(adj))}`,
+    })
+  }
+  if (Number(inv.amount_paid) > 0) {
+    lines.push({
+      label: 'LESS: PAYMENTS APPLIED',
+      amount: `- ${numFmt(inv.amount_paid)}`,
+    })
+  }
+  lines.push({
+    label: 'TOTAL CURRENT DUE',
+    amount: numFmt(inv.balance_due),
+    bold: true,
+  })
+  return lines
 })
 
 function numFmt(val: number | string | null | undefined): string {
@@ -245,25 +298,32 @@ onMounted(loadSoa)
             <td class="border border-black px-2 py-1.5 text-center">{{ numFmt(invoice.water_charge) }}</td>
           </tr>
 
-          <!-- Summary rows aligned right -->
-          <tr>
-            <td colspan="4" rowspan="3" class="px-2 py-2 align-middle font-bold uppercase">
+          <!-- Accurate Itemized Summary Rows aligned right -->
+          <tr v-for="(line, idx) in currentSummaryLines" :key="line.label">
+            <td
+              v-if="idx === 0"
+              colspan="4"
+              :rowspan="currentSummaryLines.length"
+              class="px-2 py-2 align-middle font-bold uppercase"
+            >
               CURRENT BILL PERIOD: {{ invoice.billing_period?.label || '—' }}
+              <div class="mt-1 text-[11px] font-normal">
+                Rate: {{ numFmt(invoice.rate_per_unit_snapshot) }}/m³ × {{ invoice.consumption }} m³ = {{ numFmt(invoice.water_charge) }}
+              </div>
             </td>
-            <td colspan="3" class="border border-black px-2.5 py-1 text-left">
-              ADD: E-VAT{{ Number(invoice.additional_fees_total) > 0 ? ' & FEES' : '' }}
+            <td
+              colspan="3"
+              class="border border-black px-2.5 py-1 text-left"
+              :class="line.bold ? 'font-bold' : ''"
+            >
+              {{ line.label }}
             </td>
-            <td class="border border-black px-2.5 py-1 text-center">{{ numFmt(totalAddCharges) }}</td>
-          </tr>
-          <tr>
-            <td colspan="3" class="border border-black px-2.5 py-1 text-left">
-              LESS:{{ Number(invoice.amount_paid) > 0 ? ' DISCOUNTS / PAID' : '' }}
+            <td
+              class="border border-black px-2.5 py-1 text-center"
+              :class="line.bold ? 'font-bold' : ''"
+            >
+              {{ line.amount }}
             </td>
-            <td class="border border-black px-2.5 py-1 text-center">{{ numFmt(totalLessAmount) }}</td>
-          </tr>
-          <tr>
-            <td colspan="3" class="border border-black px-2.5 py-1 text-left font-bold">TOTAL CURRENT DUE</td>
-            <td class="border border-black px-2.5 py-1 text-center font-bold">{{ numFmt(invoice.balance_due) }}</td>
           </tr>
         </tbody>
       </table>

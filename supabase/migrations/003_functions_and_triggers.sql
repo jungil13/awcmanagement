@@ -373,6 +373,7 @@ DECLARE
   v_fees_total NUMERIC(12, 2);
   v_senior_disc NUMERIC(12, 2) := 0;
   v_early_disc NUMERIC(12, 2) := 0;
+  v_penalty NUMERIC(12, 2) := 0;
   v_total_due NUMERIC(12, 2);
   v_due_date DATE;
   v_inv_num TEXT;
@@ -455,7 +456,16 @@ BEGIN
     END IF;
   END IF;
 
-  v_total_due := GREATEST(0, ROUND(v_water_charge + v_vat_amount + v_fees_total - v_senior_disc - v_early_disc, 2));
+  -- Overdue penalty if generated past due date
+  IF CURRENT_DATE > v_due_date AND COALESCE(v_settings.overdue_penalty_value, 0) > 0 THEN
+    IF COALESCE(v_settings.overdue_penalty_type, 'percentage') = 'percentage' THEN
+      v_penalty := ROUND(v_water_charge * (v_settings.overdue_penalty_value / 100.0), 2);
+    ELSE
+      v_penalty := ROUND(v_settings.overdue_penalty_value, 2);
+    END IF;
+  END IF;
+
+  v_total_due := GREATEST(0, ROUND(v_water_charge + v_vat_amount + v_fees_total + v_penalty - v_senior_disc - v_early_disc, 2));
 
   SELECT COALESCE(COUNT(*), 0) + 1 INTO v_seq FROM public.invoices;
   LOOP
@@ -480,7 +490,7 @@ BEGIN
     v_zone.area_name, v_zone.rate_per_unit,
     v_reading.previous_reading, v_reading.current_reading, v_reading.consumption,
     v_water_charge, COALESCE(v_settings.vat_rate, 12.00), v_vat_amount, v_fees_total,
-    v_senior_disc, v_early_disc, 0, 0,
+    v_senior_disc, v_early_disc, v_penalty, 0,
     v_total_due, 0, v_total_due,
     CASE WHEN v_total_due = 0 THEN 'paid' WHEN v_due_date < CURRENT_DATE THEN 'overdue' ELSE 'unpaid' END,
     CURRENT_DATE, v_due_date, TRUE, COALESCE(p_remarks, ''), auth.uid()
@@ -504,6 +514,11 @@ BEGIN
   IF v_early_disc > 0 THEN
     INSERT INTO public.invoice_items (invoice_id, item_type, description, quantity, unit_price, amount)
     VALUES (v_invoice.id, 'early_discount', 'Early Payment Discount', 1, -v_early_disc, -v_early_disc);
+  END IF;
+
+  IF v_penalty > 0 THEN
+    INSERT INTO public.invoice_items (invoice_id, item_type, description, quantity, unit_price, amount)
+    VALUES (v_invoice.id, 'penalty', 'Late Payment Penalty', 1, v_penalty, v_penalty);
   END IF;
 
   FOR v_fee IN

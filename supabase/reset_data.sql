@@ -16,7 +16,7 @@ TRUNCATE TABLE
   public.meters,
   public.customers,
   public.billing_periods,
-  public.zones,
+  -- public.zones,
   public.csv_import_logs,
   public.audit_logs,
   public.notifications

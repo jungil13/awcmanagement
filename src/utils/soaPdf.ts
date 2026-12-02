@@ -1,5 +1,5 @@
 import jsPDF from 'jspdf'
-import autoTable from 'jspdf-autotable'
+import autoTable, { type RowInput } from 'jspdf-autotable'
 import type { CompanySettings, Invoice, Payment } from '@/types/database'
 import { formatDate, formatShortDate } from '@/utils/billing'
 
@@ -91,14 +91,76 @@ export function buildStatementOfAccountPdf(data: SoaDocumentData): jsPDF {
     },
   }
 
-  const totalAdd =
-    Number(invoice.vat_amount) +
-    Number(invoice.additional_fees_total) +
-    Number(invoice.penalty_amount)
-  const totalLess =
-    Number(invoice.early_payment_discount_amount) +
-    Number(invoice.senior_discount_amount) +
-    Number(invoice.amount_paid)
+  // Build itemized current bill summary rows
+  const summaryLines: Array<{ label: string; amount: string; bold?: boolean }> = [
+    { label: `ADD: E-VAT (${Number(invoice.vat_rate_snapshot)}%)`, amount: numFmt(invoice.vat_amount) },
+  ]
+  if (Number(invoice.additional_fees_total) > 0) {
+    summaryLines.push({ label: 'ADD: ADDITIONAL FEES', amount: numFmt(invoice.additional_fees_total) })
+  }
+  if (Number(invoice.penalty_amount) > 0) {
+    summaryLines.push({ label: 'ADD: LATE PAYMENT PENALTY', amount: numFmt(invoice.penalty_amount) })
+  }
+  if (Number(invoice.senior_discount_amount) > 0) {
+    summaryLines.push({
+      label: 'LESS: SENIOR CITIZEN DISCOUNT',
+      amount: `- ${numFmt(invoice.senior_discount_amount)}`,
+    })
+  }
+  if (Number(invoice.early_payment_discount_amount) > 0) {
+    summaryLines.push({
+      label: 'LESS: EARLY PAYMENT DISCOUNT',
+      amount: `- ${numFmt(invoice.early_payment_discount_amount)}`,
+    })
+  }
+  if (
+    Number(invoice.senior_discount_amount) === 0 &&
+    Number(invoice.early_payment_discount_amount) === 0
+  ) {
+    summaryLines.push({ label: 'LESS: DISCOUNTS', amount: '0.00' })
+  }
+  if (Number(invoice.adjustments_amount) !== 0) {
+    const adj = Number(invoice.adjustments_amount)
+    summaryLines.push({
+      label: adj > 0 ? 'ADD: ADJUSTMENTS' : 'LESS: ADJUSTMENTS',
+      amount: adj > 0 ? numFmt(adj) : `- ${numFmt(Math.abs(adj))}`,
+    })
+  }
+  if (Number(invoice.amount_paid) > 0) {
+    summaryLines.push({ label: 'LESS: PAYMENTS APPLIED', amount: `- ${numFmt(invoice.amount_paid)}` })
+  }
+  summaryLines.push({
+    label: 'TOTAL CURRENT DUE',
+    amount: numFmt(invoice.balance_due),
+    bold: true,
+  })
+
+  const periodDesc = `CURRENT BILL PERIOD: ${(invoice.billing_period?.label || '—').toUpperCase()}\nRate: ${numFmt(invoice.rate_per_unit_snapshot)}/m3 x ${invoice.consumption} m3 = ${numFmt(invoice.water_charge)}`
+
+  const summaryTableRows: RowInput[] = summaryLines.map((line, idx) => {
+    const labelCell = {
+      content: line.label,
+      colSpan: 3,
+      styles: { halign: 'left' as const, fontStyle: (line.bold ? 'bold' : 'normal') as 'bold' | 'normal' },
+    }
+    const amtCell = {
+      content: line.amount,
+      styles: { fontStyle: (line.bold ? 'bold' : 'normal') as 'bold' | 'normal' },
+    }
+    if (idx === 0) {
+      return [
+        {
+          content: periodDesc,
+          colSpan: 4,
+          rowSpan: summaryLines.length,
+          styles: { halign: 'left' as const, valign: 'middle' as const, fontStyle: 'bold' as const, lineWidth: 0 },
+        },
+        labelCell,
+        amtCell,
+      ]
+    }
+    return [labelCell, amtCell]
+  })
 
   // Table 1: Current Bill
   autoTable(doc, {
@@ -126,32 +188,7 @@ export function buildStatementOfAccountPdf(data: SoaDocumentData): jsPDF {
         String(invoice.consumption),
         numFmt(invoice.water_charge),
       ],
-      [
-        {
-          content: `CURRENT BILL PERIOD: ${(invoice.billing_period?.label || '—').toUpperCase()}`,
-          colSpan: 4,
-          rowSpan: 3,
-          styles: { halign: 'left', valign: 'middle', fontStyle: 'bold', lineWidth: 0 },
-        },
-        {
-          content: `ADD: E-VAT${Number(invoice.additional_fees_total) > 0 ? ' & FEES' : ''}`,
-          colSpan: 3,
-          styles: { halign: 'left' },
-        },
-        numFmt(totalAdd),
-      ],
-      [
-        {
-          content: `LESS:${Number(invoice.amount_paid) > 0 ? ' DISCOUNTS / PAID' : ''}`,
-          colSpan: 3,
-          styles: { halign: 'left' },
-        },
-        numFmt(totalLess),
-      ],
-      [
-        { content: 'TOTAL CURRENT DUE', colSpan: 3, styles: { halign: 'left', fontStyle: 'bold' } },
-        { content: numFmt(invoice.balance_due), styles: { fontStyle: 'bold' } },
-      ],
+      ...summaryTableRows,
     ],
   })
 

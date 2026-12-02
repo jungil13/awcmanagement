@@ -30,7 +30,7 @@ import {
 } from '@/services/billingService'
 import { useAuthStore } from '@/stores/auth'
 import { useToastStore } from '@/stores/toast'
-import { formatDate, formatNumber, formatPeso } from '@/utils/billing'
+import { formatDate, formatNumber, formatPeso, getErrorMessage } from '@/utils/billing'
 import StatusBadge from '@/components/ui/StatusBadge.vue'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import RecordPaymentModal from '@/components/customers/RecordPaymentModal.vue'
@@ -128,7 +128,7 @@ async function handleGenerateBill() {
     await loadData()
     emit('updated')
   } catch (err: unknown) {
-    toast.error('Unable to generate bill', err instanceof Error ? err.message : undefined)
+    toast.error('Unable to generate bill', getErrorMessage(err))
   } finally {
     generating.value = false
   }
@@ -301,10 +301,12 @@ onMounted(loadData)
         <div><span class="text-slate-500">Rate per Unit</span><p class="font-semibold">{{ formatPeso(currentBill.rate_per_unit_snapshot) }}</p></div>
         <div><span class="text-slate-500">Water Charges</span><p class="font-semibold">{{ formatPeso(currentBill.water_charge) }}</p></div>
         <div><span class="text-slate-500">VAT ({{ currentBill.vat_rate_snapshot }}%)</span><p class="font-semibold">{{ formatPeso(currentBill.vat_amount) }}</p></div>
-        <div><span class="text-slate-500">Applicable Discounts</span><p class="font-semibold text-emerald-700">-{{ formatPeso(Number(currentBill.senior_discount_amount) + Number(currentBill.early_payment_discount_amount)) }}</p></div>
+        <div><span class="text-slate-500">Senior Citizen Discount</span><p class="font-semibold text-emerald-700">-{{ formatPeso(currentBill.senior_discount_amount) }}</p></div>
+        <div><span class="text-slate-500">Early Payment Discount</span><p class="font-semibold text-emerald-700">-{{ formatPeso(currentBill.early_payment_discount_amount) }}</p></div>
         <div><span class="text-slate-500">Additional Fees</span><p class="font-semibold">{{ formatPeso(currentBill.additional_fees_total) }}</p></div>
         <div><span class="text-slate-500">Late Penalties</span><p class="font-semibold text-red-600">{{ formatPeso(currentBill.penalty_amount) }}</p></div>
         <div><span class="text-slate-500">Total Amount Due</span><p class="font-bold text-slate-900">{{ formatPeso(currentBill.total_amount_due) }}</p></div>
+        <div><span class="text-slate-500">Balance Due</span><p class="font-bold text-blue-700">{{ formatPeso(currentBill.balance_due) }}</p></div>
       </div>
     </div>
 
